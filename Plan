@@ -1,74 +1,1180 @@
-1. Multithreaded Architecture Overview
-
-To achieve 60fps with minimal lag, we will use a Pipeline Pattern connected by Lock-free SPSC (Single-Producer Single-Consumer) channels.
-
-    Thread 1 (Main/UI): Mandatory for Windows. Handles window creation, SDL2 event pumping, and final frame rendering.
-
-    Thread 2 (USB/AOA): Exclusively manages the AOA 2.0 handshake and continuous high-speed bulk transfers from the Android device.
-
-    Thread 3 (Demuxer): Parses the 5-byte header and routes payloads to the correct decoder queue.
-
-    Thread 4 (Video Decoder): Interfaces with FFmpeg/D3D11 to turn H.264 NAL units into viewable textures.
-
-    Thread 5 (Audio Decoder): Decodes AAC and pushes PCM to the audio device.
-
-    wolfkrypt-host/
-├── Cargo.toml
-├── src/
-│   ├── main.rs               # Entry point; spawns threads & runs UI loop
-│   ├── threads/
-│   │   ├── mod.rs
-│   │   ├── usb_worker.rs     # Thread 2: USB AOA & Auth logic
-│   │   ├── demuxer.rs        # Thread 3: Binary protocol parsing
-│   │   ├── video_decoder.rs  # Thread 4: H.264 HW acceleration (D3D11 or Directx Support only with ffmpeg-next)
-│   │   └── audio_decoder.rs  # Thread 5: AAC decoding
-│   ├── protocol/
-│   │   └── packet.rs         # Shared packet structures & constants
-│   ├── crypto/
-│   │   └── ed25519.rs        # Challenge signing logic
-│   └── ui/
-│       └── renderer.rs       # SDL2 setup and texture updates
-└── assets/
-    └── private_key.pem  #already generated
-
-    Thread Communication Flow
-
-We will use crossbeam-channel for communication because it outperforms the standard library's channels in high-load scenarios.
-
-    USB Worker reads raw bytes → sends to RawDataChannel.
-
-    Demuxer pulls from RawDataChannel → parses 5-byte header → sends to VideoChannel or AudioChannel.
-
-    Video Decoder pulls NAL units from VideoChannel → decodes to GPU texture → signals UI Thread to refresh.
-
-
-Updated Cargo.toml
-
-Add these dependencies to support the multithreaded pipeline and the crates discussed.
-Ini, TOML
-
-[package]
-name = "wolfkrypt-host"
-version = "0.1.0"
-edition = "2021"
-
-[dependencies]
-# Concurrency
-crossbeam-channel = "0.5"  # High-performance channels
-parking_lot = "0.12"       # Faster Mutexes/RwLocks for shared state
-
-# USB & Protocol
-rusb = "0.9"               # AOA 2.0 communication
-byteorder = "1.5"          # For [Length: 4] Big-Endian parsing
-
-# Crypto
-ed25519-dalek = "2.1"      # Signing the 32-byte challenge
-rand = "0.8"               # For potential local auth needs
-
-# Media & UI
-ffmpeg-next = { version = "6.0", features = ["codec", "d3d11va"] }
-sdl2 = { version = "0.35", features = ["bundled", "static-link"] }
-
-
-#for npw the UI should be simple with showing connect disconnect button and showing if private key is loaded or not.
-upon connection the new window should open with the video and audio output.
+Run cargo build --release
+  
+    Updating crates.io index
+     Locking 105 packages to latest compatible versions
+      Adding ffmpeg-next v7.1.0 (available: v8.0.0)
+      Adding generic-array v0.14.7 (available: v0.14.9)
+      Adding rand v0.8.5 (available: v0.9.2)
+      Adding sdl2 v0.37.0 (available: v0.38.0)
+      Adding thiserror v1.0.69 (available: v2.0.17)
+ Downloading crates ...
+  Downloaded anstyle-query v1.1.5
+  Downloaded is_terminal_polyfill v1.70.2
+  Downloaded base64ct v1.8.2
+  Downloaded utf8parse v0.2.2
+  Downloaded anstyle-wincon v3.0.11
+  Downloaded windows-link v0.2.1
+  Downloaded once_cell_polyfill v1.70.2
+  Downloaded zeroize v1.8.2
+  Downloaded smallvec v1.15.1
+  Downloaded unicode-ident v1.0.22
+  Downloaded anyhow v1.0.100
+  Downloaded typenum v1.19.0
+  Downloaded nom v7.1.3
+  Downloaded minimal-lexical v0.2.1
+  Downloaded memchr v2.7.6
+  Downloaded itertools v0.13.0
+  Downloaded regex v1.12.2
+  Downloaded sdl2 v0.37.0
+  Downloaded bindgen v0.70.1
+  Downloaded vcpkg v0.2.15
+  Downloaded aho-corasick v1.1.4
+  Downloaded zerocopy v0.8.33
+  Downloaded syn v2.0.114
+  Downloaded libusb1-sys v0.7.0
+  Downloaded curve25519-dalek v4.1.3
+  Downloaded ffmpeg-next v7.1.0
+  Downloaded regex-syntax v0.8.8
+  Downloaded ed25519-dalek v2.2.0
+  Downloaded crossbeam-channel v0.5.15
+  Downloaded serde v1.0.228
+  Downloaded rand v0.8.5
+  Downloaded log v0.4.29
+  Downloaded der v0.7.10
+  Downloaded cc v1.2.51
+  Downloaded base64 v0.22.1
+  Downloaded serde_core v1.0.228
+  Downloaded proc-macro2 v1.0.105
+  Downloaded either v1.15.0
+  Downloaded clang-sys v1.8.1
+  Downloaded bitflags v2.10.0
+  Downloaded regex-automata v0.4.13
+  Downloaded shlex v1.3.0
+  Downloaded rusb v0.9.4
+  Downloaded quote v1.0.43
+  Downloaded ppv-lite86 v0.2.21
+  Downloaded parking_lot_core v0.9.12
+  Downloaded parking_lot v0.12.5
+  Downloaded lock_api v0.4.14
+  Downloaded jiff v0.2.18
+  Downloaded getrandom v0.2.16
+  Downloaded libc v0.2.179
+  Downloaded env_logger v0.11.8
+  Downloaded crossbeam-utils v0.8.21
+  Downloaded const-oid v0.9.6
+  Downloaded cmake v0.1.57
+  Downloaded cexpr v0.6.0
+  Downloaded byteorder v1.5.0
+  Downloaded bitflags v1.3.2
+  Downloaded anstyle-parse v0.2.7
+  Downloaded thiserror-impl v1.0.69
+  Downloaded thiserror v1.0.69
+  Downloaded subtle v2.6.1
+  Downloaded spki v0.7.3
+  Downloaded sha2 v0.10.9
+  Downloaded semver v1.0.27
+  Downloaded rand_core v0.6.4
+  Downloaded pkg-config v0.3.32
+  Downloaded pkcs8 v0.10.2
+  Downloaded pem-rfc7468 v0.7.0
+  Downloaded num_cpus v1.17.0
+  Downloaded libloading v0.8.9
+  Downloaded glob v0.3.3
+  Downloaded find-msvc-tools v0.1.6
+  Downloaded ffmpeg-sys-next v7.1.3
+  Downloaded ed25519 v2.2.3
+  Downloaded digest v0.10.7
+  Downloaded version_check v0.9.5
+  Downloaded version-compare v0.1.1
+  Downloaded scopeguard v1.2.0
+  Downloaded rustc_version v0.4.1
+  Downloaded rustc-hash v1.1.0
+  Downloaded signature v2.2.0
+  Downloaded rand_chacha v0.3.1
+  Downloaded lazy_static v1.5.0
+  Downloaded env_filter v0.1.4
+  Downloaded curve25519-dalek-derive v0.1.1
+  Downloaded colorchoice v1.0.4
+  Downloaded anstream v0.6.21
+  Downloaded generic-array v0.14.7
+  Downloaded crypto-common v0.1.7
+  Downloaded cpufeatures v0.2.17
+  Downloaded cfg-if v1.0.4
+  Downloaded block-buffer v0.10.4
+  Downloaded anstyle v1.0.13
+  Downloaded windows-sys v0.61.2
+  Downloaded sdl2-sys v0.37.0
+   Compiling shlex v1.3.0
+   Compiling find-msvc-tools v0.1.6
+   Compiling cc v1.2.51
+   Compiling proc-macro2 v1.0.105
+   Compiling unicode-ident v1.0.22
+   Compiling quote v1.0.43
+   Compiling glob v0.3.3
+   Compiling pkg-config v0.3.32
+   Compiling vcpkg v0.2.15
+   Compiling clang-sys v1.8.1
+   Compiling typenum v1.19.0
+   Compiling cfg-if v1.0.4
+   Compiling syn v2.0.114
+   Compiling version_check v0.9.5
+   Compiling libc v0.2.179
+   Compiling generic-array v0.14.7
+   Compiling regex-syntax v0.8.8
+   Compiling memchr v2.7.6
+   Compiling minimal-lexical v0.2.1
+   Compiling windows-link v0.2.1
+   Compiling libloading v0.8.9
+   Compiling nom v7.1.3
+   Compiling regex-automata v0.4.13
+   Compiling either v1.15.0
+   Compiling bindgen v0.70.1
+   Compiling itertools v0.13.0
+   Compiling cexpr v0.6.0
+   Compiling regex v1.12.2
+   Compiling bitflags v2.10.0
+   Compiling base64ct v1.8.2
+   Compiling rustc-hash v1.1.0
+   Compiling zeroize v1.8.2
+   Compiling pem-rfc7468 v0.7.0
+   Compiling cmake v0.1.57
+   Compiling zerocopy v0.8.33
+   Compiling const-oid v0.9.6
+   Compiling num_cpus v1.17.0
+   Compiling semver v1.0.27
+   Compiling version-compare v0.1.1
+   Compiling sdl2-sys v0.37.0
+   Compiling rustc_version v0.4.1
+   Compiling der v0.7.10
+   Compiling ffmpeg-sys-next v7.1.3
+   Compiling aho-corasick v1.1.4
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling windows-sys v0.61.2
+   Compiling libusb1-sys v0.7.0
+   Compiling digest v0.10.7
+error: failed to run custom build command for `ffmpeg-sys-next v7.1.3`
+Caused by:
+  process didn't exit successfully: `D:\a\RustHost\RustHost\target\release\build\ffmpeg-sys-next-c738f6beca86acbc\build-script-build` (exit code: 101)
+  --- stdout
+  cargo:rustc-link-search=native=D:\a\_temp\ffmpeg-extract\ffmpeg-8.0.1-full_build-shared\lib
+  cargo:rustc-link-lib=dylib=avcodec
+  cargo:rustc-link-lib=dylib=avdevice
+  cargo:rustc-link-lib=dylib=avfilter
+  cargo:rustc-link-lib=dylib=avformat
+  cargo:rustc-link-lib=dylib=avutil
+  cargo:rustc-link-lib=dylib=swresample
+  cargo:rustc-link-lib=dylib=swscale
+  cargo:rustc-link-arg=-Wl,--no-as-needed
+  OPT_LEVEL = Some(3)
+  TARGET = Some(x86_64-pc-windows-msvc)
+  OUT_DIR = Some(D:\a\RustHost\RustHost\target\release\build\ffmpeg-sys-next-537d07f182b35e65\out)
+  CARGO_ENCODED_RUSTFLAGS = Some()
+  cargo:rerun-if-env-changed=VCINSTALLDIR
+  VCINSTALLDIR = Some(C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\)
+  cargo:rerun-if-env-changed=VSCMD_ARG_TGT_ARCH
+  VSCMD_ARG_TGT_ARCH = Some(x64)
+  PATH = Some(D:\a\RustHost\RustHost\target\release\deps;D:\a\RustHost\RustHost\target\release;C:\Users\runneradmin\.rustup\toolchains\stable-x86_64-pc-windows-msvc\lib\rustlib\x86_64-pc-windows-msvc\lib;C:\Program Files\PowerShell\7;C:\Program Files\LLVM\bin;D:\a\_temp\ffmpeg-extract\ffmpeg-8.0.1-full_build-shared\bin;C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Tools\MSVC\14.44.35207\bin\HostX64\x64;C:\Program Files\Microsoft Visual Studio\2022\Enterprise\Common7\IDE\VC\VCPackages;C:\Program Files\Microsoft Visual Studio\2022\Enterprise\Common7\IDE\CommonExtensions\Microsoft\TestWindow;C:\Program Files\Microsoft Visual Studio\2022\Enterprise\Common7\IDE\CommonExtensions\Microsoft\TeamFoundation\Team Explorer;C:\Program Files\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\bin\Roslyn;C:\Program Files (x86)\Microsoft SDKs\Windows\v10.0A\bin\NETFX 4.8 Tools\x64\;C:\Program Files (x86)\HTML Help Workshop;C:\Program Files\Microsoft Visual Studio\2022\Enterprise\Common7\IDE\CommonExtensions
+  HOST = Some(x86_64-pc-windows-msvc)
+  cargo:rerun-if-env-changed=CC_x86_64-pc-windows-msvc
+  CC_x86_64-pc-windows-msvc = None
+  cargo:rerun-if-env-changed=CC_x86_64_pc_windows_msvc
+  CC_x86_64_pc_windows_msvc = None
+  cargo:rerun-if-env-changed=HOST_CC
+  HOST_CC = None
+  cargo:rerun-if-env-changed=CC
+  CC = None
+  cargo:rerun-if-env-changed=CRATE_CC_NO_DEFAULTS
+  CRATE_CC_NO_DEFAULTS = None
+  CARGO_CFG_TARGET_FEATURE = Some(cmpxchg16b,fxsr,sse,sse2,sse3)
+  DEBUG = Some(false)
+  cargo:rerun-if-env-changed=CFLAGS
+  CFLAGS = None
+  cargo:rerun-if-env-changed=HOST_CFLAGS
+  HOST_CFLAGS = None
+  cargo:rerun-if-env-changed=CFLAGS_x86_64_pc_windows_msvc
+  CFLAGS_x86_64_pc_windows_msvc = None
+  cargo:rerun-if-env-changed=CFLAGS_x86_64-pc-windows-msvc
+  CFLAGS_x86_64-pc-windows-msvc = None
+  check.c
+  D:\a\_temp\ffmpeg-extract\ffmpeg-8.0.1-full_build-shared\include\libavutil\common.h(213): warning C4244: 'return': conversion from 'int' to 'uint8_t', possible loss of data
+  D:\a\_temp\ffmpeg-extract\ffmpeg-8.0.1-full_build-shared\include\libavutil\common.h(224): warning C4244: 'return': conversion from 'int' to 'int8_t', possible loss of data
+  D:\a\_temp\ffmpeg-extract\ffmpeg-8.0.1-full_build-shared\include\libavutil\common.h(235): warning C4244: 'return': conversion from 'int' to 'uint16_t', possible loss of data
+  D:\a\_temp\ffmpeg-extract\ffmpeg-8.0.1-full_build-shared\include\libavutil\common.h(246): warning C4244: 'return': conversion from 'int' to 'int16_t', possible loss of data
+  stdout of D:\a\RustHost\RustHost\target\release\build\ffmpeg-sys-next-537d07f182b35e65\out\check.exe=[FF_API_OLD_AVOPTIONS]00
+  [FF_API_PIX_FMT]00
+  [FF_API_CONTEXT_SIZE]00
+  [FF_API_PIX_FMT_DESC]00
+  [FF_API_AV_REVERSE]00
+  [FF_API_AUDIOCONVERT]00
+  [FF_API_CPU_FLAG_MMX2]00
+  [FF_API_LLS_PRIVATE]00
+  [FF_API_AVFRAME_LAVC]00
+  [FF_API_VDPAU]00
+  [FF_API_GET_CHANNEL_LAYOUT_COMPAT]00
+  [FF_API_XVMC]00
+  [FF_API_OPT_TYPE_METADATA]00
+  [FF_API_DLOG]00
+  [FF_API_HMAC]00
+  [FF_API_VAAPI]00
+  [FF_API_PKT_PTS]00
+  [FF_API_ERROR_FRAME]00
+  [FF_API_FRAME_QP]00
+  [FF_API_VIMA_DECODER]00
+  [FF_API_REQUEST_CHANNELS]00
+  [FF_API_OLD_DECODE_AUDIO]00
+  [FF_API_OLD_ENCODE_AUDIO]00
+  [FF_API_OLD_ENCODE_VIDEO]00
+  [FF_API_CODEC_ID]00
+  [FF_API_AUDIO_CONVERT]00
+  [FF_API_AVCODEC_RESAMPLE]00
+  [FF_API_DEINTERLACE]00
+  [FF_API_DESTRUCT_PACKET]00
+  [FF_API_GET_BUFFER]00
+  [FF_API_MISSING_SAMPLE]00
+  [FF_API_LOWRES]00
+  [FF_API_CAP_VDPAU]00
+  [FF_API_BUFS_VDPAU]00
+  [FF_API_VOXWARE]00
+  [FF_API_SET_DIMENSIONS]00
+  [FF_API_DEBUG_MV]00
+  [FF_API_AC_VLC]00
+  [FF_API_OLD_MSMPEG4]00
+  [FF_API_ASPECT_EXTENDED]00
+  [FF_API_THREAD_OPAQUE]00
+  [FF_API_CODEC_PKT]00
+  [FF_API_ARCH_ALPHA]00
+  [FF_API_ERROR_RATE]00
+  [FF_API_QSCALE_TYPE]00
+  [FF_API_MB_TYPE]00
+  [FF_API_MAX_BFRAMES]00
+  [FF_API_NEG_LINESIZES]00
+  [FF_API_EMU_EDGE]00
+  [FF_API_ARCH_SH4]00
+  [FF_API_ARCH_SPARC]00
+  [FF_API_UNUSED_MEMBERS]00
+  [FF_API_IDCT_XVIDMMX]00
+  [FF_API_INPUT_PRESERVED]00
+  [FF_API_NORMALIZE_AQP]00
+  [FF_API_GMC]00
+  [FF_API_MV0]00
+  [FF_API_CODEC_NAME]00
+  [FF_API_AFD]00
+  [FF_API_VISMV]00
+  [FF_API_DV_FRAME_PROFILE]00
+  [FF_API_AUDIOENC_DELAY]00
+  [FF_API_VAAPI_CONTEXT]00
+  [FF_API_AVCTX_TIMEBASE]00
+  [FF_API_MPV_OPT]00
+  [FF_API_STREAM_CODEC_TAG]00
+  [FF_API_QUANT_BIAS]00
+  [FF_API_RC_STRATEGY]00
+  [FF_API_CODED_FRAME]00
+  [FF_API_MOTION_EST]00
+  [FF_API_WITHOUT_PREFIX]00
+  [FF_API_CONVERGENCE_DURATION]00
+  [FF_API_PRIVATE_OPT]00
+  [FF_API_CODER_TYPE]00
+  [FF_API_RTP_CALLBACK]00
+  [FF_API_STAT_BITS]00
+  [FF_API_VBV_DELAY]00
+  [FF_API_SIDEDATA_ONLY_PKT]00
+  [FF_API_AVPICTURE]00
+  [FF_API_LAVF_BITEXACT]00
+  [FF_API_LAVF_FRAC]00
+  [FF_API_URL_FEOF]00
+  [FF_API_PROBESIZE_32]00
+  [FF_API_LAVF_AVCTX]00
+  [FF_API_OLD_OPEN_CALLBACKS]00
+  [FF_API_AVFILTERPAD_PUBLIC]00
+  [FF_API_FOO_COUNT]00
+  [FF_API_OLD_FILTER_OPTS]00
+  [FF_API_OLD_FILTER_OPTS_ERROR]00
+  [FF_API_AVFILTER_OPEN]00
+  [FF_API_OLD_FILTER_REGISTER]00
+  [FF_API_OLD_GRAPH_PARSE]00
+  [FF_API_NOCONST_GET_NAME]00
+  [FF_API_SWS_CPU_CAPS]00
+  [FF_API_ARCH_BFIN]00
+  [avcodec_version_greater_than_56_0]1
+  [avcodec_version_greater_than_56_1]1
+  [avcodec_version_greater_than_56_2]1
+  [avcodec_version_greater_than_56_3]1
+  [avcodec_version_greater_than_56_4]1
+  [avcodec_version_greater_than_56_5]1
+  [avcodec_version_greater_than_56_6]1
+  [avcodec_version_greater_than_56_7]1
+  [avcodec_version_greater_than_56_8]1
+  [avcodec_version_greater_than_56_9]1
+  [avcodec_version_greater_than_56_10]1
+  [avcodec_version_greater_than_56_11]1
+  [avcodec_version_greater_than_56_12]1
+  [avcodec_version_greater_than_56_13]1
+  [avcodec_version_greater_than_56_14]1
+  [avcodec_version_greater_than_56_15]1
+  [avcodec_version_greater_than_56_16]1
+  [avcodec_version_greater_than_56_17]1
+  [avcodec_version_greater_than_56_18]1
+  [avcodec_version_greater_than_56_19]1
+  [avcodec_version_greater_than_56_20]1
+  [avcodec_version_greater_than_56_21]1
+  [avcodec_version_greater_than_56_22]1
+  [avcodec_version_greater_than_56_23]1
+  [avcodec_version_greater_than_56_24]1
+  [avcodec_version_greater_than_56_25]1
+  [avcodec_version_greater_than_56_26]1
+  [avcodec_version_greater_than_56_27]1
+  [avcodec_version_greater_than_56_28]1
+  [avcodec_version_greater_than_56_29]1
+  [avcodec_version_greater_than_56_30]1
+  [avcodec_version_greater_than_56_31]1
+  [avcodec_version_greater_than_56_32]1
+  [avcodec_version_greater_than_56_33]1
+  [avcodec_version_greater_than_56_34]1
+  [avcodec_version_greater_than_56_35]1
+  [avcodec_version_greater_than_56_36]1
+  [avcodec_version_greater_than_56_37]1
+  [avcodec_version_greater_than_56_38]1
+  [avcodec_version_greater_than_56_39]1
+  [avcodec_version_greater_than_56_40]1
+  [avcodec_version_greater_than_56_41]1
+  [avcodec_version_greater_than_56_42]1
+  [avcodec_version_greater_than_56_43]1
+  [avcodec_version_greater_than_56_44]1
+  [avcodec_version_greater_than_56_45]1
+  [avcodec_version_greater_than_56_46]1
+  [avcodec_version_greater_than_56_47]1
+  [avcodec_version_greater_than_56_48]1
+  [avcodec_version_greater_than_56_49]1
+  [avcodec_version_greater_than_56_50]1
+  [avcodec_version_greater_than_56_51]1
+  [avcodec_version_greater_than_56_52]1
+  [avcodec_version_greater_than_56_53]1
+  [avcodec_version_greater_than_56_54]1
+  [avcodec_version_greater_than_56_55]1
+  [avcodec_version_greater_than_56_56]1
+  [avcodec_version_greater_than_56_57]1
+  [avcodec_version_greater_than_56_58]1
+  [avcodec_version_greater_than_56_59]1
+  [avcodec_version_greater_than_56_60]1
+  [avcodec_version_greater_than_56_61]1
+  [avcodec_version_greater_than_56_62]1
+  [avcodec_version_greater_than_56_63]1
+  [avcodec_version_greater_than_56_64]1
+  [avcodec_version_greater_than_56_65]1
+  [avcodec_version_greater_than_56_66]1
+  [avcodec_version_greater_than_56_67]1
+  [avcodec_version_greater_than_56_68]1
+  [avcodec_version_greater_than_56_69]1
+  [avcodec_version_greater_than_56_70]1
+  [avcodec_version_greater_than_56_71]1
+  [avcodec_version_greater_than_56_72]1
+  [avcodec_version_greater_than_56_73]1
+  [avcodec_version_greater_than_56_74]1
+  [avcodec_version_greater_than_56_75]1
+  [avcodec_version_greater_than_56_76]1
+  [avcodec_version_greater_than_56_77]1
+  [avcodec_version_greater_than_56_78]1
+  [avcodec_version_greater_than_56_79]1
+  [avcodec_version_greater_than_56_80]1
+  [avcodec_version_greater_than_56_81]1
+  [avcodec_version_greater_than_56_82]1
+  [avcodec_version_greater_than_56_83]1
+  [avcodec_version_greater_than_56_84]1
+  [avcodec_version_greater_than_56_85]1
+  [avcodec_version_greater_than_56_86]1
+  [avcodec_version_greater_than_56_87]1
+  [avcodec_version_greater_than_56_88]1
+  [avcodec_version_greater_than_56_89]1
+  [avcodec_version_greater_than_56_90]1
+  [avcodec_version_greater_than_56_91]1
+  [avcodec_version_greater_than_56_92]1
+  [avcodec_version_greater_than_56_93]1
+  [avcodec_version_greater_than_56_94]1
+  [avcodec_version_greater_than_56_95]1
+  [avcodec_version_greater_than_56_96]1
+  [avcodec_version_greater_than_56_97]1
+  [avcodec_version_greater_than_56_98]1
+  [avcodec_version_greater_than_56_99]1
+  [avcodec_version_greater_than_56_100]1
+  [avcodec_version_greater_than_56_101]1
+  [avcodec_version_greater_than_56_102]1
+  [avcodec_version_greater_than_56_103]1
+  [avcodec_version_greater_than_56_104]1
+  [avcodec_version_greater_than_56_105]1
+  [avcodec_version_greater_than_56_106]1
+  [avcodec_version_greater_than_56_107]1
+  [avcodec_version_greater_than_57_0]1
+  [avcodec_version_greater_than_57_1]1
+  [avcodec_version_greater_than_57_2]1
+  [avcodec_version_greater_than_57_3]1
+  [avcodec_version_greater_than_57_4]1
+  [avcodec_version_greater_than_57_5]1
+  [avcodec_version_greater_than_57_6]1
+  [avcodec_version_greater_than_57_7]1
+  [avcodec_version_greater_than_57_8]1
+  [avcodec_version_greater_than_57_9]1
+  [avcodec_version_greater_than_57_10]1
+  [avcodec_version_greater_than_57_11]1
+  [avcodec_version_greater_than_57_12]1
+  [avcodec_version_greater_than_57_13]1
+  [avcodec_version_greater_than_57_14]1
+  [avcodec_version_greater_than_57_15]1
+  [avcodec_version_greater_than_57_16]1
+  [avcodec_version_greater_than_57_17]1
+  [avcodec_version_greater_than_57_18]1
+  [avcodec_version_greater_than_57_19]1
+  [avcodec_version_greater_than_57_20]1
+  [avcodec_version_greater_than_57_21]1
+  [avcodec_version_greater_than_57_22]1
+  [avcodec_version_greater_than_57_23]1
+  [avcodec_version_greater_than_57_24]1
+  [avcodec_version_greater_than_57_25]1
+  [avcodec_version_greater_than_57_26]1
+  [avcodec_version_greater_than_57_27]1
+  [avcodec_version_greater_than_57_28]1
+  [avcodec_version_greater_than_57_29]1
+  [avcodec_version_greater_than_57_30]1
+  [avcodec_version_greater_than_57_31]1
+  [avcodec_version_greater_than_57_32]1
+  [avcodec_version_greater_than_57_33]1
+  [avcodec_version_greater_than_57_34]1
+  [avcodec_version_greater_than_57_35]1
+  [avcodec_version_greater_than_57_36]1
+  [avcodec_version_greater_than_57_37]1
+  [avcodec_version_greater_than_57_38]1
+  [avcodec_version_greater_than_57_39]1
+  [avcodec_version_greater_than_57_40]1
+  [avcodec_version_greater_than_57_41]1
+  [avcodec_version_greater_than_57_42]1
+  [avcodec_version_greater_than_57_43]1
+  [avcodec_version_greater_than_57_44]1
+  [avcodec_version_greater_than_57_45]1
+  [avcodec_version_greater_than_57_46]1
+  [avcodec_version_greater_than_57_47]1
+  [avcodec_version_greater_than_57_48]1
+  [avcodec_version_greater_than_57_49]1
+  [avcodec_version_greater_than_57_50]1
+  [avcodec_version_greater_than_57_51]1
+  [avcodec_version_greater_than_57_52]1
+  [avcodec_version_greater_than_57_53]1
+  [avcodec_version_greater_than_57_54]1
+  [avcodec_version_greater_than_57_55]1
+  [avcodec_version_greater_than_57_56]1
+  [avcodec_version_greater_than_57_57]1
+  [avcodec_version_greater_than_57_58]1
+  [avcodec_version_greater_than_57_59]1
+  [avcodec_version_greater_than_57_60]1
+  [avcodec_version_greater_than_57_61]1
+  [avcodec_version_greater_than_57_62]1
+  [avcodec_version_greater_than_57_63]1
+  [avcodec_version_greater_than_57_64]1
+  [avcodec_version_greater_than_57_65]1
+  [avcodec_version_greater_than_57_66]1
+  [avcodec_version_greater_than_57_67]1
+  [avcodec_version_greater_than_57_68]1
+  [avcodec_version_greater_than_57_69]1
+  [avcodec_version_greater_than_57_70]1
+  [avcodec_version_greater_than_57_71]1
+  [avcodec_version_greater_than_57_72]1
+  [avcodec_version_greater_than_57_73]1
+  [avcodec_version_greater_than_57_74]1
+  [avcodec_version_greater_than_57_75]1
+  [avcodec_version_greater_than_57_76]1
+  [avcodec_version_greater_than_57_77]1
+  [avcodec_version_greater_than_57_78]1
+  [avcodec_version_greater_than_57_79]1
+  [avcodec_version_greater_than_57_80]1
+  [avcodec_version_greater_than_57_81]1
+  [avcodec_version_greater_than_57_82]1
+  [avcodec_version_greater_than_57_83]1
+  [avcodec_version_greater_than_57_84]1
+  [avcodec_version_greater_than_57_85]1
+  [avcodec_version_greater_than_57_86]1
+  [avcodec_version_greater_than_57_87]1
+  [avcodec_version_greater_than_57_88]1
+  [avcodec_version_greater_than_57_89]1
+  [avcodec_version_greater_than_57_90]1
+  [avcodec_version_greater_than_57_91]1
+  [avcodec_version_greater_than_57_92]1
+  [avcodec_version_greater_than_57_93]1
+  [avcodec_version_greater_than_57_94]1
+  [avcodec_version_greater_than_57_95]1
+  [avcodec_version_greater_than_57_96]1
+  [avcodec_version_greater_than_57_97]1
+  [avcodec_version_greater_than_57_98]1
+  [avcodec_version_greater_than_57_99]1
+  [avcodec_version_greater_than_57_100]1
+  [avcodec_version_greater_than_57_101]1
+  [avcodec_version_greater_than_57_102]1
+  [avcodec_version_greater_than_57_103]1
+  [avcodec_version_greater_than_57_104]1
+  [avcodec_version_greater_than_57_105]1
+  [avcodec_version_greater_than_57_106]1
+  [avcodec_version_greater_than_57_107]1
+  [avcodec_version_greater_than_58_0]1
+  [avcodec_version_greater_than_58_1]1
+  [avcodec_version_greater_than_58_2]1
+  [avcodec_version_greater_than_58_3]1
+  [avcodec_version_greater_than_58_4]1
+  [avcodec_version_greater_than_58_5]1
+  [avcodec_version_greater_than_58_6]1
+  [avcodec_version_greater_than_58_7]1
+  [avcodec_version_greater_than_58_8]1
+  [avcodec_version_greater_than_58_9]1
+  [avcodec_version_greater_than_58_10]1
+  [avcodec_version_greater_than_58_11]1
+  [avcodec_version_greater_than_58_12]1
+  [avcodec_version_greater_than_58_13]1
+  [avcodec_version_greater_than_58_14]1
+  [avcodec_version_greater_than_58_15]1
+  [avcodec_version_greater_than_58_16]1
+  [avcodec_version_greater_than_58_17]1
+  [avcodec_version_greater_than_58_18]1
+  [avcodec_version_greater_than_58_19]1
+  [avcodec_version_greater_than_58_20]1
+  [avcodec_version_greater_than_58_21]1
+  [avcodec_version_greater_than_58_22]1
+  [avcodec_version_greater_than_58_23]1
+  [avcodec_version_greater_than_58_24]1
+  [avcodec_version_greater_than_58_25]1
+  [avcodec_version_greater_than_58_26]1
+  [avcodec_version_greater_than_58_27]1
+  [avcodec_version_greater_than_58_28]1
+  [avcodec_version_greater_than_58_29]1
+  [avcodec_version_greater_than_58_30]1
+  [avcodec_version_greater_than_58_31]1
+  [avcodec_version_greater_than_58_32]1
+  [avcodec_version_greater_than_58_33]1
+  [avcodec_version_greater_than_58_34]1
+  [avcodec_version_greater_than_58_35]1
+  [avcodec_version_greater_than_58_36]1
+  [avcodec_version_greater_than_58_37]1
+  [avcodec_version_greater_than_58_38]1
+  [avcodec_version_greater_than_58_39]1
+  [avcodec_version_greater_than_58_40]1
+  [avcodec_version_greater_than_58_41]1
+  [avcodec_version_greater_than_58_42]1
+  [avcodec_version_greater_than_58_43]1
+  [avcodec_version_greater_than_58_44]1
+  [avcodec_version_greater_than_58_45]1
+  [avcodec_version_greater_than_58_46]1
+  [avcodec_version_greater_than_58_47]1
+  [avcodec_version_greater_than_58_48]1
+  [avcodec_version_greater_than_58_49]1
+  [avcodec_version_greater_than_58_50]1
+  [avcodec_version_greater_than_58_51]1
+  [avcodec_version_greater_than_58_52]1
+  [avcodec_version_greater_than_58_53]1
+  [avcodec_version_greater_than_58_54]1
+  [avcodec_version_greater_than_58_55]1
+  [avcodec_version_greater_than_58_56]1
+  [avcodec_version_greater_than_58_57]1
+  [avcodec_version_greater_than_58_58]1
+  [avcodec_version_greater_than_58_59]1
+  [avcodec_version_greater_than_58_60]1
+  [avcodec_version_greater_than_58_61]1
+  [avcodec_version_greater_than_58_62]1
+  [avcodec_version_greater_than_58_63]1
+  [avcodec_version_greater_than_58_64]1
+  [avcodec_version_greater_than_58_65]1
+  [avcodec_version_greater_than_58_66]1
+  [avcodec_version_greater_than_58_67]1
+  [avcodec_version_greater_than_58_68]1
+  [avcodec_version_greater_than_58_69]1
+  [avcodec_version_greater_than_58_70]1
+  [avcodec_version_greater_than_58_71]1
+  [avcodec_version_greater_than_58_72]1
+  [avcodec_version_greater_than_58_73]1
+  [avcodec_version_greater_than_58_74]1
+  [avcodec_version_greater_than_58_75]1
+  [avcodec_version_greater_than_58_76]1
+  [avcodec_version_greater_than_58_77]1
+  [avcodec_version_greater_than_58_78]1
+  [avcodec_version_greater_than_58_79]1
+  [avcodec_version_greater_than_58_80]1
+  [avcodec_version_greater_than_58_81]1
+  [avcodec_version_greater_than_58_82]1
+  [avcodec_version_greater_than_58_83]1
+  [avcodec_version_greater_than_58_84]1
+  [avcodec_version_greater_than_58_85]1
+  [avcodec_version_greater_than_58_86]1
+  [avcodec_version_greater_than_58_87]1
+  [avcodec_version_greater_than_58_88]1
+  [avcodec_version_greater_than_58_89]1
+  [avcodec_version_greater_than_58_90]1
+  [avcodec_version_greater_than_58_91]1
+  [avcodec_version_greater_than_58_92]1
+  [avcodec_version_greater_than_58_93]1
+  [avcodec_version_greater_than_58_94]1
+  [avcodec_version_greater_than_58_95]1
+  [avcodec_version_greater_than_58_96]1
+  [avcodec_version_greater_than_58_97]1
+  [avcodec_version_greater_than_58_98]1
+  [avcodec_version_greater_than_58_99]1
+  [avcodec_version_greater_than_58_100]1
+  [avcodec_version_greater_than_58_101]1
+  [avcodec_version_greater_than_58_102]1
+  [avcodec_version_greater_than_58_103]1
+  [avcodec_version_greater_than_58_104]1
+  [avcodec_version_greater_than_58_105]1
+  [avcodec_version_greater_than_58_106]1
+  [avcodec_version_greater_than_58_107]1
+  [avcodec_version_greater_than_59_0]1
+  [avcodec_version_greater_than_59_1]1
+  [avcodec_version_greater_than_59_2]1
+  [avcodec_version_greater_than_59_3]1
+  [avcodec_version_greater_than_59_4]1
+  [avcodec_version_greater_than_59_5]1
+  [avcodec_version_greater_than_59_6]1
+  [avcodec_version_greater_than_59_7]1
+  [avcodec_version_greater_than_59_8]1
+  [avcodec_version_greater_than_59_9]1
+  [avcodec_version_greater_than_59_10]1
+  [avcodec_version_greater_than_59_11]1
+  [avcodec_version_greater_than_59_12]1
+  [avcodec_version_greater_than_59_13]1
+  [avcodec_version_greater_than_59_14]1
+  [avcodec_version_greater_than_59_15]1
+  [avcodec_version_greater_than_59_16]1
+  [avcodec_version_greater_than_59_17]1
+  [avcodec_version_greater_than_59_18]1
+  [avcodec_version_greater_than_59_19]1
+  [avcodec_version_greater_than_59_20]1
+  [avcodec_version_greater_than_59_21]1
+  [avcodec_version_greater_than_59_22]1
+  [avcodec_version_greater_than_59_23]1
+  [avcodec_version_greater_than_59_24]1
+  [avcodec_version_greater_than_59_25]1
+  [avcodec_version_greater_than_59_26]1
+  [avcodec_version_greater_than_59_27]1
+  [avcodec_version_greater_than_59_28]1
+  [avcodec_version_greater_than_59_29]1
+  [avcodec_version_greater_than_59_30]1
+  [avcodec_version_greater_than_59_31]1
+  [avcodec_version_greater_than_59_32]1
+  [avcodec_version_greater_than_59_33]1
+  [avcodec_version_greater_than_59_34]1
+  [avcodec_version_greater_than_59_35]1
+  [avcodec_version_greater_than_59_36]1
+  [avcodec_version_greater_than_59_37]1
+  [avcodec_version_greater_than_59_38]1
+  [avcodec_version_greater_than_59_39]1
+  [avcodec_version_greater_than_59_40]1
+  [avcodec_version_greater_than_59_41]1
+  [avcodec_version_greater_than_59_42]1
+  [avcodec_version_greater_than_59_43]1
+  [avcodec_version_greater_than_59_44]1
+  [avcodec_version_greater_than_59_45]1
+  [avcodec_version_greater_than_59_46]1
+  [avcodec_version_greater_than_59_47]1
+  [avcodec_version_greater_than_59_48]1
+  [avcodec_version_greater_than_59_49]1
+  [avcodec_version_greater_than_59_50]1
+  [avcodec_version_greater_than_59_51]1
+  [avcodec_version_greater_than_59_52]1
+  [avcodec_version_greater_than_59_53]1
+  [avcodec_version_greater_than_59_54]1
+  [avcodec_version_greater_than_59_55]1
+  [avcodec_version_greater_than_59_56]1
+  [avcodec_version_greater_than_59_57]1
+  [avcodec_version_greater_than_59_58]1
+  [avcodec_version_greater_than_59_59]1
+  [avcodec_version_greater_than_59_60]1
+  [avcodec_version_greater_than_59_61]1
+  [avcodec_version_greater_than_59_62]1
+  [avcodec_version_greater_than_59_63]1
+  [avcodec_version_greater_than_59_64]1
+  [avcodec_version_greater_than_59_65]1
+  [avcodec_version_greater_than_59_66]1
+  [avcodec_version_greater_than_59_67]1
+  [avcodec_version_greater_than_59_68]1
+  [avcodec_version_greater_than_59_69]1
+  [avcodec_version_greater_than_59_70]1
+  [avcodec_version_greater_than_59_71]1
+  [avcodec_version_greater_than_59_72]1
+  [avcodec_version_greater_than_59_73]1
+  [avcodec_version_greater_than_59_74]1
+  [avcodec_version_greater_than_59_75]1
+  [avcodec_version_greater_than_59_76]1
+  [avcodec_version_greater_than_59_77]1
+  [avcodec_version_greater_than_59_78]1
+  [avcodec_version_greater_than_59_79]1
+  [avcodec_version_greater_than_59_80]1
+  [avcodec_version_greater_than_59_81]1
+  [avcodec_version_greater_than_59_82]1
+  [avcodec_version_greater_than_59_83]1
+  [avcodec_version_greater_than_59_84]1
+  [avcodec_version_greater_than_59_85]1
+  [avcodec_version_greater_than_59_86]1
+  [avcodec_version_greater_than_59_87]1
+  [avcodec_version_greater_than_59_88]1
+  [avcodec_version_greater_than_59_89]1
+  [avcodec_version_greater_than_59_90]1
+  [avcodec_version_greater_than_59_91]1
+  [avcodec_version_greater_than_59_92]1
+  [avcodec_version_greater_than_59_93]1
+  [avcodec_version_greater_than_59_94]1
+  [avcodec_version_greater_than_59_95]1
+  [avcodec_version_greater_than_59_96]1
+  [avcodec_version_greater_than_59_97]1
+  [avcodec_version_greater_than_59_98]1
+  [avcodec_version_greater_than_59_99]1
+  [avcodec_version_greater_than_59_100]1
+  [avcodec_version_greater_than_59_101]1
+  [avcodec_version_greater_than_59_102]1
+  [avcodec_version_greater_than_59_103]1
+  [avcodec_version_greater_than_59_104]1
+  [avcodec_version_greater_than_59_105]1
+  [avcodec_version_greater_than_59_106]1
+  [avcodec_version_greater_than_59_107]1
+  [avcodec_version_greater_than_60_0]1
+  [avcodec_version_greater_than_60_1]1
+  [avcodec_version_greater_than_60_2]1
+  [avcodec_version_greater_than_60_3]1
+  [avcodec_version_greater_than_60_4]1
+  [avcodec_version_greater_than_60_5]1
+  [avcodec_version_greater_than_60_6]1
+  [avcodec_version_greater_than_60_7]1
+  [avcodec_version_greater_than_60_8]1
+  [avcodec_version_greater_than_60_9]1
+  [avcodec_version_greater_than_60_10]1
+  [avcodec_version_greater_than_60_11]1
+  [avcodec_version_greater_than_60_12]1
+  [avcodec_version_greater_than_60_13]1
+  [avcodec_version_greater_than_60_14]1
+  [avcodec_version_greater_than_60_15]1
+  [avcodec_version_greater_than_60_16]1
+  [avcodec_version_greater_than_60_17]1
+  [avcodec_version_greater_than_60_18]1
+  [avcodec_version_greater_than_60_19]1
+  [avcodec_version_greater_than_60_20]1
+  [avcodec_version_greater_than_60_21]1
+  [avcodec_version_greater_than_60_22]1
+  [avcodec_version_greater_than_60_23]1
+  [avcodec_version_greater_than_60_24]1
+  [avcodec_version_greater_than_60_25]1
+  [avcodec_version_greater_than_60_26]1
+  [avcodec_version_greater_than_60_27]1
+  [avcodec_version_greater_than_60_28]1
+  [avcodec_version_greater_than_60_29]1
+  [avcodec_version_greater_than_60_30]1
+  [avcodec_version_greater_than_60_31]1
+  [avcodec_version_greater_than_60_32]1
+  [avcodec_version_greater_than_60_33]1
+  [avcodec_version_greater_than_60_34]1
+  [avcodec_version_greater_than_60_35]1
+  [avcodec_version_greater_than_60_36]1
+  [avcodec_version_greater_than_60_37]1
+  [avcodec_version_greater_than_60_38]1
+  [avcodec_version_greater_than_60_39]1
+  [avcodec_version_greater_than_60_40]1
+  [avcodec_version_greater_than_60_41]1
+  [avcodec_version_greater_than_60_42]1
+  [avcodec_version_greater_than_60_43]1
+  [avcodec_version_greater_than_60_44]1
+  [avcodec_version_greater_than_60_45]1
+  [avcodec_version_greater_than_60_46]1
+  [avcodec_version_greater_than_60_47]1
+  [avcodec_version_greater_than_60_48]1
+  [avcodec_version_greater_than_60_49]1
+  [avcodec_version_greater_than_60_50]1
+  [avcodec_version_greater_than_60_51]1
+  [avcodec_version_greater_than_60_52]1
+  [avcodec_version_greater_than_60_53]1
+  [avcodec_version_greater_than_60_54]1
+  [avcodec_version_greater_than_60_55]1
+  [avcodec_version_greater_than_60_56]1
+  [avcodec_version_greater_than_60_57]1
+  [avcodec_version_greater_than_60_58]1
+  [avcodec_version_greater_than_60_59]1
+  [avcodec_version_greater_than_60_60]1
+  [avcodec_version_greater_than_60_61]1
+  [avcodec_version_greater_than_60_62]1
+  [avcodec_version_greater_than_60_63]1
+  [avcodec_version_greater_than_60_64]1
+  [avcodec_version_greater_than_60_65]1
+  [avcodec_version_greater_than_60_66]1
+  [avcodec_version_greater_than_60_67]1
+  [avcodec_version_greater_than_60_68]1
+  [avcodec_version_greater_than_60_69]1
+  [avcodec_version_greater_than_60_70]1
+  [avcodec_version_greater_than_60_71]1
+  [avcodec_version_greater_than_60_72]1
+  [avcodec_version_greater_than_60_73]1
+  [avcodec_version_greater_than_60_74]1
+  [avcodec_version_greater_than_60_75]1
+  [avcodec_version_greater_than_60_76]1
+  [avcodec_version_greater_than_60_77]1
+  [avcodec_version_greater_than_60_78]1
+  [avcodec_version_greater_than_60_79]1
+  [avcodec_version_greater_than_60_80]1
+  [avcodec_version_greater_than_60_81]1
+  [avcodec_version_greater_than_60_82]1
+  [avcodec_version_greater_than_60_83]1
+  [avcodec_version_greater_than_60_84]1
+  [avcodec_version_greater_than_60_85]1
+  [avcodec_version_greater_than_60_86]1
+  [avcodec_version_greater_than_60_87]1
+  [avcodec_version_greater_than_60_88]1
+  [avcodec_version_greater_than_60_89]1
+  [avcodec_version_greater_than_60_90]1
+  [avcodec_version_greater_than_60_91]1
+  [avcodec_version_greater_than_60_92]1
+  [avcodec_version_greater_than_60_93]1
+  [avcodec_version_greater_than_60_94]1
+  [avcodec_version_greater_than_60_95]1
+  [avcodec_version_greater_than_60_96]1
+  [avcodec_version_greater_than_60_97]1
+  [avcodec_version_greater_than_60_98]1
+  [avcodec_version_greater_than_60_99]1
+  [avcodec_version_greater_than_60_100]1
+  [avcodec_version_greater_than_60_101]1
+  [avcodec_version_greater_than_60_102]1
+  [avcodec_version_greater_than_60_103]1
+  [avcodec_version_greater_than_60_104]1
+  [avcodec_version_greater_than_60_105]1
+  [avcodec_version_greater_than_60_106]1
+  [avcodec_version_greater_than_60_107]1
+  [avcodec_version_greater_than_61_0]1
+  [avcodec_version_greater_than_61_1]1
+  [avcodec_version_greater_than_61_2]1
+  [avcodec_version_greater_than_61_3]1
+  [avcodec_version_greater_than_61_4]1
+  [avcodec_version_greater_than_61_5]1
+  [avcodec_version_greater_than_61_6]1
+  [avcodec_version_greater_than_61_7]1
+  [avcodec_version_greater_than_61_8]1
+  [avcodec_version_greater_than_61_9]1
+  [avcodec_version_greater_than_61_10]1
+  [avcodec_version_greater_than_61_11]1
+  [avcodec_version_greater_than_61_12]1
+  [avcodec_version_greater_than_61_13]1
+  [avcodec_version_greater_than_61_14]1
+  [avcodec_version_greater_than_61_15]1
+  [avcodec_version_greater_than_61_16]1
+  [avcodec_version_greater_than_61_17]1
+  [avcodec_version_greater_than_61_18]1
+  [avcodec_version_greater_than_61_19]1
+  [avcodec_version_greater_than_61_20]1
+  [avcodec_version_greater_than_61_21]1
+  [avcodec_version_greater_than_61_22]1
+  [avcodec_version_greater_than_61_23]1
+  [avcodec_version_greater_than_61_24]1
+  [avcodec_version_greater_than_61_25]1
+  [avcodec_version_greater_than_61_26]1
+  [avcodec_version_greater_than_61_27]1
+  [avcodec_version_greater_than_61_28]1
+  [avcodec_version_greater_than_61_29]1
+  [avcodec_version_greater_than_61_30]1
+  [avcodec_version_greater_than_61_31]1
+  [avcodec_version_greater_than_61_32]1
+  [avcodec_version_greater_than_61_33]1
+  [avcodec_version_greater_than_61_34]1
+  [avcodec_version_greater_than_61_35]1
+  [avcodec_version_greater_than_61_36]1
+  [avcodec_version_greater_than_61_37]1
+  [avcodec_version_greater_than_61_38]1
+  [avcodec_version_greater_than_61_39]1
+  [avcodec_version_greater_than_61_40]1
+  [avcodec_version_greater_than_61_41]1
+  [avcodec_version_greater_than_61_42]1
+  [avcodec_version_greater_than_61_43]1
+  [avcodec_version_greater_than_61_44]1
+  [avcodec_version_greater_than_61_45]1
+  [avcodec_version_greater_than_61_46]1
+  [avcodec_version_greater_than_61_47]1
+  [avcodec_version_greater_than_61_48]1
+  [avcodec_version_greater_than_61_49]1
+  [avcodec_version_greater_than_61_50]1
+  [avcodec_version_greater_than_61_51]1
+  [avcodec_version_greater_than_61_52]1
+  [avcodec_version_greater_than_61_53]1
+  [avcodec_version_greater_than_61_54]1
+  [avcodec_version_greater_than_61_55]1
+  [avcodec_version_greater_than_61_56]1
+  [avcodec_version_greater_than_61_57]1
+  [avcodec_version_greater_than_61_58]1
+  [avcodec_version_greater_than_61_59]1
+  [avcodec_version_greater_than_61_60]1
+  [avcodec_version_greater_than_61_61]1
+  [avcodec_version_greater_than_61_62]1
+  [avcodec_version_greater_than_61_63]1
+  [avcodec_version_greater_than_61_64]1
+  [avcodec_version_greater_than_61_65]1
+  [avcodec_version_greater_than_61_66]1
+  [avcodec_version_greater_than_61_67]1
+  [avcodec_version_greater_than_61_68]1
+  [avcodec_version_greater_than_61_69]1
+  [avcodec_version_greater_than_61_70]1
+  [avcodec_version_greater_than_61_71]1
+  [avcodec_version_greater_than_61_72]1
+  [avcodec_version_greater_than_61_73]1
+  [avcodec_version_greater_than_61_74]1
+  [avcodec_version_greater_than_61_75]1
+  [avcodec_version_greater_than_61_76]1
+  [avcodec_version_greater_than_61_77]1
+  [avcodec_version_greater_than_61_78]1
+  [avcodec_version_greater_than_61_79]1
+  [avcodec_version_greater_than_61_80]1
+  [avcodec_version_greater_than_61_81]1
+  [avcodec_version_greater_than_61_82]1
+  [avcodec_version_greater_than_61_83]1
+  [avcodec_version_greater_than_61_84]1
+  [avcodec_version_greater_than_61_85]1
+  [avcodec_version_greater_than_61_86]1
+  [avcodec_version_greater_than_61_87]1
+  [avcodec_version_greater_than_61_88]1
+  [avcodec_version_greater_than_61_89]1
+  [avcodec_version_greater_than_61_90]1
+  [avcodec_version_greater_than_61_91]1
+  [avcodec_version_greater_than_61_92]1
+  [avcodec_version_greater_than_61_93]1
+  [avcodec_version_greater_than_61_94]1
+  [avcodec_version_greater_than_61_95]1
+  [avcodec_version_greater_than_61_96]1
+  [avcodec_version_greater_than_61_97]1
+  [avcodec_version_greater_than_61_98]1
+  [avcodec_version_greater_than_61_99]1
+  [avcodec_version_greater_than_61_100]1
+  [avcodec_version_greater_than_61_101]1
+  [avcodec_version_greater_than_61_102]1
+  [avcodec_version_greater_than_61_103]1
+  [avcodec_version_greater_than_61_104]1
+  [avcodec_version_greater_than_61_105]1
+  [avcodec_version_greater_than_61_106]1
+  [avcodec_version_greater_than_61_107]1
+  cargo:FF_API_OLD_AVOPTIONS=
+  cargo:FF_API_PIX_FMT=
+  cargo:FF_API_CONTEXT_SIZE=
+  cargo:FF_API_PIX_FMT_DESC=
+  cargo:FF_API_AV_REVERSE=
+  cargo:FF_API_AUDIOCONVERT=
+  cargo:FF_API_CPU_FLAG_MMX2=
+  cargo:FF_API_LLS_PRIVATE=
+  cargo:FF_API_AVFRAME_LAVC=
+  cargo:FF_API_VDPAU=
+  cargo:FF_API_GET_CHANNEL_LAYOUT_COMPAT=
+  cargo:FF_API_XVMC=
+  cargo:FF_API_OPT_TYPE_METADATA=
+  cargo:FF_API_DLOG=
+  cargo:FF_API_HMAC=
+  cargo:FF_API_VAAPI=
+  cargo:FF_API_PKT_PTS=
+  cargo:FF_API_ERROR_FRAME=
+  cargo:FF_API_FRAME_QP=
+  cargo:FF_API_VIMA_DECODER=
+  cargo:FF_API_REQUEST_CHANNELS=
+  cargo:FF_API_OLD_DECODE_AUDIO=
+  cargo:FF_API_OLD_ENCODE_AUDIO=
+  cargo:FF_API_OLD_ENCODE_VIDEO=
+  cargo:FF_API_CODEC_ID=
+  cargo:FF_API_AUDIO_CONVERT=
+  cargo:FF_API_AVCODEC_RESAMPLE=
+  cargo:FF_API_DEINTERLACE=
+  cargo:FF_API_DESTRUCT_PACKET=
+  cargo:FF_API_GET_BUFFER=
+  cargo:FF_API_MISSING_SAMPLE=
+  cargo:FF_API_LOWRES=
+  cargo:FF_API_CAP_VDPAU=
+  cargo:FF_API_BUFS_VDPAU=
+  cargo:FF_API_VOXWARE=
+  cargo:FF_API_SET_DIMENSIONS=
+  cargo:FF_API_DEBUG_MV=
+  cargo:FF_API_AC_VLC=
+  cargo:FF_API_OLD_MSMPEG4=
+  cargo:FF_API_ASPECT_EXTENDED=
+  cargo:FF_API_THREAD_OPAQUE=
+  cargo:FF_API_CODEC_PKT=
+  cargo:FF_API_ARCH_ALPHA=
+  cargo:FF_API_ERROR_RATE=
+  cargo:FF_API_QSCALE_TYPE=
+  cargo:FF_API_MB_TYPE=
+  cargo:FF_API_MAX_BFRAMES=
+  cargo:FF_API_NEG_LINESIZES=
+  cargo:FF_API_EMU_EDGE=
+  cargo:FF_API_ARCH_SH4=
+  cargo:FF_API_ARCH_SPARC=
+  cargo:FF_API_UNUSED_MEMBERS=
+  cargo:FF_API_IDCT_XVIDMMX=
+  cargo:FF_API_INPUT_PRESERVED=
+  cargo:FF_API_NORMALIZE_AQP=
+  cargo:FF_API_GMC=
+  cargo:FF_API_MV0=
+  cargo:FF_API_CODEC_NAME=
+  cargo:FF_API_AFD=
+  cargo:FF_API_VISMV=
+  cargo:FF_API_DV_FRAME_PROFILE=
+  cargo:FF_API_AUDIOENC_DELAY=
+  cargo:FF_API_VAAPI_CONTEXT=
+  cargo:FF_API_AVCTX_TIMEBASE=
+  cargo:FF_API_MPV_OPT=
+  cargo:FF_API_STREAM_CODEC_TAG=
+  cargo:FF_API_QUANT_BIAS=
+  cargo:FF_API_RC_STRATEGY=
+  cargo:FF_API_CODED_FRAME=
+  cargo:FF_API_MOTION_EST=
+  cargo:FF_API_WITHOUT_PREFIX=
+  cargo:FF_API_CONVERGENCE_DURATION=
+  cargo:FF_API_PRIVATE_OPT=
+  cargo:FF_API_CODER_TYPE=
+  cargo:FF_API_RTP_CALLBACK=
+  cargo:FF_API_STAT_BITS=
+  cargo:FF_API_VBV_DELAY=
+  cargo:FF_API_SIDEDATA_ONLY_PKT=
+  cargo:FF_API_AVPICTURE=
+  cargo:FF_API_LAVF_BITEXACT=
+  cargo:FF_API_LAVF_FRAC=
+  cargo:FF_API_URL_FEOF=
+  cargo:FF_API_PROBESIZE_32=
+  cargo:FF_API_LAVF_AVCTX=
+  cargo:FF_API_OLD_OPEN_CALLBACKS=
+  cargo:FF_API_AVFILTERPAD_PUBLIC=
+  cargo:FF_API_FOO_COUNT=
+  cargo:FF_API_OLD_FILTER_OPTS=
+  cargo:FF_API_OLD_FILTER_OPTS_ERROR=
+  cargo:FF_API_AVFILTER_OPEN=
+  cargo:FF_API_OLD_FILTER_REGISTER=
+  cargo:FF_API_OLD_GRAPH_PARSE=
+  cargo:FF_API_NOCONST_GET_NAME=
+  cargo:FF_API_SWS_CPU_CAPS=
+  cargo:FF_API_ARCH_BFIN=
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_0"
+  cargo:avcodec_version_greater_than_56_0=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_1"
+  cargo:avcodec_version_greater_than_56_1=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_2"
+  cargo:avcodec_version_greater_than_56_2=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_3"
+  cargo:avcodec_version_greater_than_56_3=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_4"
+  cargo:avcodec_version_greater_than_56_4=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_5"
+  cargo:avcodec_version_greater_than_56_5=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_6"
+  cargo:avcodec_version_greater_than_56_6=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_7"
+  cargo:avcodec_version_greater_than_56_7=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_8"
+  cargo:avcodec_version_greater_than_56_8=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_9"
+  cargo:avcodec_version_greater_than_56_9=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_10"
+  cargo:avcodec_version_greater_than_56_10=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_11"
+  cargo:avcodec_version_greater_than_56_11=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_12"
+  cargo:avcodec_version_greater_than_56_12=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_13"
+  cargo:avcodec_version_greater_than_56_13=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_14"
+  cargo:avcodec_version_greater_than_56_14=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_15"
+  cargo:avcodec_version_greater_than_56_15=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_16"
+  cargo:avcodec_version_greater_than_56_16=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_17"
+  cargo:avcodec_version_greater_than_56_17=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_18"
+  cargo:avcodec_version_greater_than_56_18=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_19"
+  cargo:avcodec_version_greater_than_56_19=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_20"
+  cargo:avcodec_version_greater_than_56_20=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_21"
+  cargo:avcodec_version_greater_than_56_21=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_22"
+  cargo:avcodec_version_greater_than_56_22=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_23"
+  cargo:avcodec_version_greater_than_56_23=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_24"
+  cargo:avcodec_version_greater_than_56_24=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_25"
+  cargo:avcodec_version_greater_than_56_25=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_26"
+  cargo:avcodec_version_greater_than_56_26=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_27"
+  cargo:avcodec_version_greater_than_56_27=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_28"
+  cargo:avcodec_version_greater_than_56_28=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_29"
+  cargo:avcodec_version_greater_than_56_29=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_30"
+  cargo:avcodec_version_greater_than_56_30=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_31"
+  cargo:avcodec_version_greater_than_56_31=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_32"
+  cargo:avcodec_version_greater_than_56_32=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_33"
+  cargo:avcodec_version_greater_than_56_33=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_34"
+  cargo:avcodec_version_greater_than_56_34=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_35"
+  cargo:avcodec_version_greater_than_56_35=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_36"
+  cargo:avcodec_version_greater_than_56_36=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_37"
+  cargo:avcodec_version_greater_than_56_37=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_38"
+  cargo:avcodec_version_greater_than_56_38=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_39"
+  cargo:avcodec_version_greater_than_56_39=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_40"
+  cargo:avcodec_version_greater_than_56_40=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_41"
+  cargo:avcodec_version_greater_than_56_41=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_42"
+  cargo:avcodec_version_greater_than_56_42=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_43"
+  cargo:avcodec_version_greater_than_56_43=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_44"
+  cargo:avcodec_version_greater_than_56_44=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_45"
+  cargo:avcodec_version_greater_than_56_45=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_46"
+  cargo:avcodec_version_greater_than_56_46=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_47"
+  cargo:avcodec_version_greater_than_56_47=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_48"
+  cargo:avcodec_version_greater_than_56_48=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_49"
+  cargo:avcodec_version_greater_than_56_49=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_50"
+  cargo:avcodec_version_greater_than_56_50=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_51"
+  cargo:avcodec_version_greater_than_56_51=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_52"
+  cargo:avcodec_version_greater_than_56_52=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_53"
+  cargo:avcodec_version_greater_than_56_53=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_54"
+  cargo:avcodec_version_greater_than_56_54=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_55"
+  cargo:avcodec_version_greater_than_56_55=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_56"
+  cargo:avcodec_version_greater_than_56_56=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_57"
+  cargo:avcodec_version_greater_than_56_57=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_58"
+  cargo:avcodec_version_greater_than_56_58=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_59"
+  cargo:avcodec_version_greater_than_56_59=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_60"
+  cargo:avcodec_version_greater_than_56_60=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_61"
+  cargo:avcodec_version_greater_than_56_61=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_62"
+  cargo:avcodec_version_greater_than_56_62=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_63"
+  cargo:avcodec_version_greater_than_56_63=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_64"
+  cargo:avcodec_version_greater_than_56_64=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_65"
+  cargo:avcodec_version_greater_than_56_65=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_66"
+  cargo:avcodec_version_greater_than_56_66=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_67"
+  cargo:avcodec_version_greater_than_56_67=true
+  cargo:rustc-cfg=feature="avcodec_version_greater_than_56_68"
+  cargo:avcodec_version_greater_than_56_68=true
+Error: Process completed with exit code 1.

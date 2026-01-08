@@ -28,6 +28,12 @@ jobs:
         with:
           arch: x64
 
+      - name: Setup Clang/LLVM (for bindgen)
+        uses: egor-tensin/setup-clang@v1
+        with:
+          version: latest
+          platform: x64
+
       - name: Cache Cargo
         uses: actions/cache@v4
         with:
@@ -59,77 +65,79 @@ jobs:
           $ffmpegPath = $ffmpegDir.FullName
           
           Write-Host "FFmpeg extracted to: $ffmpegPath"
-          Write-Host "Contents:"
-          Get-ChildItem $ffmpegPath
           
           # Set FFMPEG_DIR for ffmpeg-sys-next crate
           echo "FFMPEG_DIR=$ffmpegPath" >> $env:GITHUB_ENV
           
-          # Add FFmpeg bin to PATH (for runtime)
+          # Add FFmpeg bin to PATH (for runtime DLLs)
           echo "$ffmpegPath\bin" >> $env:GITHUB_PATH
-          
-          # Set INCLUDE and LIB for MSVC compiler
-          # These are appended to existing MSVC paths set by ilammy/msvc-dev-cmd
-          $currentInclude = $env:INCLUDE
-          $currentLib = $env:LIB
-          
-          $newInclude = "$ffmpegPath\include"
-          $newLib = "$ffmpegPath\lib"
-          
-          if ($currentInclude) {
-            echo "INCLUDE=$newInclude;$currentInclude" >> $env:GITHUB_ENV
-          } else {
-            echo "INCLUDE=$newInclude" >> $env:GITHUB_ENV
-          }
-          
-          if ($currentLib) {
-            echo "LIB=$newLib;$currentLib" >> $env:GITHUB_ENV
-          } else {
-            echo "LIB=$newLib" >> $env:GITHUB_ENV
-          }
-          
-          Write-Host "Environment variables set:"
-          Write-Host "  FFMPEG_DIR = $ffmpegPath"
-          Write-Host "  Added to INCLUDE = $newInclude"
-          Write-Host "  Added to LIB = $newLib"
 
-      - name: Verify FFmpeg Setup
+      - name: Setup FFmpeg Build Environment
         shell: pwsh
         run: |
-          Write-Host "=== Environment Check ==="
+          $ffmpegPath = $env:FFMPEG_DIR
+          Write-Host "Setting up FFmpeg environment for: $ffmpegPath"
+          
+          # Append FFmpeg include to INCLUDE (MSVC header search path)
+          $newInclude = "$ffmpegPath\include"
+          if ($env:INCLUDE) {
+            $env:INCLUDE = "$newInclude;$env:INCLUDE"
+          } else {
+            $env:INCLUDE = $newInclude
+          }
+          echo "INCLUDE=$env:INCLUDE" >> $env:GITHUB_ENV
+          
+          # Append FFmpeg lib to LIB (MSVC library search path)  
+          $newLib = "$ffmpegPath\lib"
+          if ($env:LIB) {
+            $env:LIB = "$newLib;$env:LIB"
+          } else {
+            $env:LIB = $newLib
+          }
+          echo "LIB=$env:LIB" >> $env:GITHUB_ENV
+          
+          # Verify paths exist
+          Write-Host "Checking FFmpeg structure..."
+          if (Test-Path "$ffmpegPath\include\libavutil\avutil.h") {
+            Write-Host "✓ Headers found"
+          } else {
+            Write-Host "✗ Headers NOT found!"
+            Get-ChildItem "$ffmpegPath" -Recurse -Depth 2
+            exit 1
+          }
+          
+          if (Test-Path "$ffmpegPath\lib\avcodec.lib") {
+            Write-Host "✓ Libraries found"  
+          } else {
+            Write-Host "✗ Libraries NOT found!"
+            Get-ChildItem "$ffmpegPath\lib"
+            exit 1
+          }
+
+      - name: Verify Build Environment
+        shell: pwsh
+        run: |
+          Write-Host "=== Environment Verification ==="
           Write-Host "FFMPEG_DIR: $env:FFMPEG_DIR"
           Write-Host "INCLUDE: $env:INCLUDE"
           Write-Host "LIB: $env:LIB"
+          Write-Host "LIBCLANG_PATH: $env:LIBCLANG_PATH"
           
-          Write-Host "`n=== FFmpeg include directory ==="
-          if (Test-Path "$env:FFMPEG_DIR\include\libavutil") {
-            Get-ChildItem "$env:FFMPEG_DIR\include\libavutil" | Select-Object -First 5
-            Write-Host "✓ FFmpeg headers found"
-          } else {
-            Write-Host "✗ FFmpeg headers NOT found!"
-            exit 1
-          }
+          Write-Host "`n=== Clang/LLVM ==="
+          clang --version
           
-          Write-Host "`n=== FFmpeg lib directory ==="
-          if (Test-Path "$env:FFMPEG_DIR\lib") {
-            Get-ChildItem "$env:FFMPEG_DIR\lib" -Filter "*.lib" | Select-Object -First 5
-            Write-Host "✓ FFmpeg libs found"
-          } else {
-            Write-Host "✗ FFmpeg libs NOT found!"
-            exit 1
-          }
-
-      - name: Install LLVM (for bindgen)
-        uses: KyleMayes/install-llvm-action@v2
-        with:
-          version: "17"
+          Write-Host "`n=== MSVC ==="
+          cl 2>&1 | Select-Object -First 2
 
       - name: Build Release
         shell: pwsh
-        env:
-          LIBCLANG_PATH: ${{ env.LLVM_PATH }}/bin
         run: |
-          cargo build --release
+          cargo build --release 2>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "Build failed! Last 100 lines of log:"
+            Get-Content build.log | Select-Object -Last 100
+            exit 1
+          }
 
       - name: Prepare distribution
         shell: pwsh
@@ -150,7 +158,7 @@ jobs:
           
           # List contents
           Write-Host "Distribution contents:"
-          Get-ChildItem $distDir -Recurse
+          Get-ChildItem $distDir
 
       - name: Install Inno Setup
         shell: pwsh
@@ -175,6 +183,14 @@ jobs:
           name: wolfkrypt-portable
           path: dist\
           retention-days: 30
+
+      - name: Upload Build Log (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          retention-days: 7
 
   release:
     needs: build
