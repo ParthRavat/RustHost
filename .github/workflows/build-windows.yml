@@ -78,7 +78,7 @@ jobs:
           $ffmpegPath = $env:FFMPEG_DIR
           Write-Host "Setting up FFmpeg environment for: $ffmpegPath"
           
-          # Append FFmpeg include to INCLUDE (MSVC header search path)
+          # Set INCLUDE for MSVC compiler
           $newInclude = "$ffmpegPath\include"
           if ($env:INCLUDE) {
             $env:INCLUDE = "$newInclude;$env:INCLUDE"
@@ -87,7 +87,7 @@ jobs:
           }
           echo "INCLUDE=$env:INCLUDE" >> $env:GITHUB_ENV
           
-          # Append FFmpeg lib to LIB (MSVC library search path)  
+          # Set LIB for MSVC linker
           $newLib = "$ffmpegPath\lib"
           if ($env:LIB) {
             $env:LIB = "$newLib;$env:LIB"
@@ -96,13 +96,20 @@ jobs:
           }
           echo "LIB=$env:LIB" >> $env:GITHUB_ENV
           
+          # CRITICAL: Set BINDGEN_EXTRA_CLANG_ARGS to tell clang where FFmpeg headers are
+          # This fixes the "/usr/include/..." Linux path error
+          $clangArgs = "-I$ffmpegPath\include"
+          echo "BINDGEN_EXTRA_CLANG_ARGS=$clangArgs" >> $env:GITHUB_ENV
+          
+          Write-Host "BINDGEN_EXTRA_CLANG_ARGS set to: $clangArgs"
+          
           # Verify paths exist
           Write-Host "Checking FFmpeg structure..."
           if (Test-Path "$ffmpegPath\include\libavutil\avutil.h") {
             Write-Host "✓ Headers found"
           } else {
-            Write-Host "✗ Headers NOT found!"
-            Get-ChildItem "$ffmpegPath" -Recurse -Depth 2
+            Write-Host "✗ Headers NOT found at: $ffmpegPath\include\libavutil\avutil.h"
+            Get-ChildItem "$ffmpegPath" -Recurse -Depth 3
             exit 1
           }
           
@@ -119,15 +126,23 @@ jobs:
         run: |
           Write-Host "=== Environment Verification ==="
           Write-Host "FFMPEG_DIR: $env:FFMPEG_DIR"
-          Write-Host "INCLUDE: $env:INCLUDE"
-          Write-Host "LIB: $env:LIB"
+          Write-Host "INCLUDE (first 200 chars): $($env:INCLUDE.Substring(0, [Math]::Min(200, $env:INCLUDE.Length)))"
+          Write-Host "LIB (first 200 chars): $($env:LIB.Substring(0, [Math]::Min(200, $env:LIB.Length)))"
+          Write-Host "BINDGEN_EXTRA_CLANG_ARGS: $env:BINDGEN_EXTRA_CLANG_ARGS"
           Write-Host "LIBCLANG_PATH: $env:LIBCLANG_PATH"
           
           Write-Host "`n=== Clang/LLVM ==="
           clang --version
           
-          Write-Host "`n=== MSVC ==="
-          cl 2>&1 | Select-Object -First 2
+          Write-Host "`n=== Verify header can be found ==="
+          $testFile = "$env:FFMPEG_DIR\include\libavcodec\avfft.h"
+          if (Test-Path $testFile) {
+            Write-Host "✓ avfft.h exists at: $testFile"
+          } else {
+            Write-Host "✗ avfft.h not found at: $testFile"
+            # List what IS in libavcodec
+            Get-ChildItem "$env:FFMPEG_DIR\include\libavcodec" | Select-Object -First 10
+          }
 
       - name: Build Release
         shell: pwsh
