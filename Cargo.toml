@@ -1,0 +1,35 @@
+[package]
+name = "wolfkrypt-host"
+version = "0.1.0"
+edition = "2021"
+description = "Screen mirroring host for Wolfkrypt Android app"
+authors = ["Wolfkrypt"]
+
+[dependencies]
+# Concurrency
+crossbeam-channel = "0.5"
+parking_lot = "0.12"
+
+# USB & Protocol
+rusb = "0.9"
+byteorder = "1.5"
+
+# Crypto
+ed25519-dalek = { version = "2.1", features = ["pem"] }
+rand = "0.8"
+base64 = "0.22"
+
+# Media & UI
+ffmpeg-next = "7.0"
+sdl2 = { version = "0.37", features = ["bundled", "static-link"] }
+
+# Error handling & logging
+anyhow = "1.0"
+thiserror = "1.0"
+log = "0.4"
+env_logger = "0.11"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = 3

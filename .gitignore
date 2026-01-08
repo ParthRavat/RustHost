@@ -1,0 +1,26 @@
+# Build artifacts
+/target/
+/dist/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Rust
+Cargo.lock
+
+# FFmpeg (downloaded during build)
+ffmpeg-shared/
+ffmpeg.7z
+
+# Installer output
+installer/Output/
+
+# Logs
+*.log

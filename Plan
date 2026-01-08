@@ -1,0 +1,74 @@
+1. Multithreaded Architecture Overview
+
+To achieve 60fps with minimal lag, we will use a Pipeline Pattern connected by Lock-free SPSC (Single-Producer Single-Consumer) channels.
+
+    Thread 1 (Main/UI): Mandatory for Windows. Handles window creation, SDL2 event pumping, and final frame rendering.
+
+    Thread 2 (USB/AOA): Exclusively manages the AOA 2.0 handshake and continuous high-speed bulk transfers from the Android device.
+
+    Thread 3 (Demuxer): Parses the 5-byte header and routes payloads to the correct decoder queue.
+
+    Thread 4 (Video Decoder): Interfaces with FFmpeg/D3D11 to turn H.264 NAL units into viewable textures.
+
+    Thread 5 (Audio Decoder): Decodes AAC and pushes PCM to the audio device.
+
+    wolfkrypt-host/
+├── Cargo.toml
+├── src/
+│   ├── main.rs               # Entry point; spawns threads & runs UI loop
+│   ├── threads/
+│   │   ├── mod.rs
+│   │   ├── usb_worker.rs     # Thread 2: USB AOA & Auth logic
+│   │   ├── demuxer.rs        # Thread 3: Binary protocol parsing
+│   │   ├── video_decoder.rs  # Thread 4: H.264 HW acceleration (D3D11 or Directx Support only with ffmpeg-next)
+│   │   └── audio_decoder.rs  # Thread 5: AAC decoding
+│   ├── protocol/
+│   │   └── packet.rs         # Shared packet structures & constants
+│   ├── crypto/
+│   │   └── ed25519.rs        # Challenge signing logic
+│   └── ui/
+│       └── renderer.rs       # SDL2 setup and texture updates
+└── assets/
+    └── private_key.pem  #already generated
+
+    Thread Communication Flow
+
+We will use crossbeam-channel for communication because it outperforms the standard library's channels in high-load scenarios.
+
+    USB Worker reads raw bytes → sends to RawDataChannel.
+
+    Demuxer pulls from RawDataChannel → parses 5-byte header → sends to VideoChannel or AudioChannel.
+
+    Video Decoder pulls NAL units from VideoChannel → decodes to GPU texture → signals UI Thread to refresh.
+
+
+Updated Cargo.toml
+
+Add these dependencies to support the multithreaded pipeline and the crates discussed.
+Ini, TOML
+
+[package]
+name = "wolfkrypt-host"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+# Concurrency
+crossbeam-channel = "0.5"  # High-performance channels
+parking_lot = "0.12"       # Faster Mutexes/RwLocks for shared state
+
+# USB & Protocol
+rusb = "0.9"               # AOA 2.0 communication
+byteorder = "1.5"          # For [Length: 4] Big-Endian parsing
+
+# Crypto
+ed25519-dalek = "2.1"      # Signing the 32-byte challenge
+rand = "0.8"               # For potential local auth needs
+
+# Media & UI
+ffmpeg-next = { version = "6.0", features = ["codec", "d3d11va"] }
+sdl2 = { version = "0.35", features = ["bundled", "static-link"] }
+
+
+#for npw the UI should be simple with showing connect disconnect button and showing if private key is loaded or not.
+upon connection the new window should open with the video and audio output.
