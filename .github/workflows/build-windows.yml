@@ -9,7 +9,6 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  FFMPEG_VERSION: "7.0.2"
 
 jobs:
   build:
@@ -24,6 +23,11 @@ jobs:
         with:
           toolchain: stable-x86_64-pc-windows-msvc
 
+      - name: Setup MSVC Developer Environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
       - name: Cache Cargo
         uses: actions/cache@v4
         with:
@@ -36,42 +40,94 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-cargo-
 
-      - name: Download FFmpeg
+      - name: Download and Setup FFmpeg
         shell: pwsh
         run: |
+          # Download FFmpeg shared build from gyan.dev
           $ffmpegUrl = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full-shared.7z"
-          $ffmpegArchive = "ffmpeg.7z"
-          $ffmpegDir = "ffmpeg-shared"
+          $ffmpegArchive = "$env:RUNNER_TEMP\ffmpeg.7z"
+          $extractDir = "$env:RUNNER_TEMP\ffmpeg-extract"
           
           Write-Host "Downloading FFmpeg..."
-          Invoke-WebRequest -Uri $ffmpegUrl -OutFile $ffmpegArchive
+          Invoke-WebRequest -Uri $ffmpegUrl -OutFile $ffmpegArchive -UseBasicParsing
           
           Write-Host "Extracting FFmpeg..."
-          7z x $ffmpegArchive -o"$ffmpegDir" -y
+          7z x $ffmpegArchive -o"$extractDir" -y
           
-          # Find the extracted folder (has version in name)
-          $extractedDir = Get-ChildItem -Path $ffmpegDir -Directory | Select-Object -First 1
+          # Find the extracted folder (has version in name like ffmpeg-7.0.2-full_build-shared)
+          $ffmpegDir = Get-ChildItem -Path $extractDir -Directory | Select-Object -First 1
+          $ffmpegPath = $ffmpegDir.FullName
           
-          # Set environment variables for build
-          $ffmpegPath = Join-Path (Get-Location) $extractedDir.FullName
+          Write-Host "FFmpeg extracted to: $ffmpegPath"
+          Write-Host "Contents:"
+          Get-ChildItem $ffmpegPath
+          
+          # Set FFMPEG_DIR for ffmpeg-sys-next crate
           echo "FFMPEG_DIR=$ffmpegPath" >> $env:GITHUB_ENV
+          
+          # Add FFmpeg bin to PATH (for runtime)
           echo "$ffmpegPath\bin" >> $env:GITHUB_PATH
+          
+          # Set INCLUDE and LIB for MSVC compiler
+          # These are appended to existing MSVC paths set by ilammy/msvc-dev-cmd
+          $currentInclude = $env:INCLUDE
+          $currentLib = $env:LIB
+          
+          $newInclude = "$ffmpegPath\include"
+          $newLib = "$ffmpegPath\lib"
+          
+          if ($currentInclude) {
+            echo "INCLUDE=$newInclude;$currentInclude" >> $env:GITHUB_ENV
+          } else {
+            echo "INCLUDE=$newInclude" >> $env:GITHUB_ENV
+          }
+          
+          if ($currentLib) {
+            echo "LIB=$newLib;$currentLib" >> $env:GITHUB_ENV
+          } else {
+            echo "LIB=$newLib" >> $env:GITHUB_ENV
+          }
+          
+          Write-Host "Environment variables set:"
+          Write-Host "  FFMPEG_DIR = $ffmpegPath"
+          Write-Host "  Added to INCLUDE = $newInclude"
+          Write-Host "  Added to LIB = $newLib"
 
-      - name: Setup FFmpeg environment
+      - name: Verify FFmpeg Setup
         shell: pwsh
         run: |
-          # Copy FFmpeg libs to where ffmpeg-next expects them
-          $env:FFMPEG_DIR = $env:FFMPEG_DIR
-          Write-Host "FFmpeg directory: $env:FFMPEG_DIR"
+          Write-Host "=== Environment Check ==="
+          Write-Host "FFMPEG_DIR: $env:FFMPEG_DIR"
+          Write-Host "INCLUDE: $env:INCLUDE"
+          Write-Host "LIB: $env:LIB"
           
-          # Set pkg-config style variables
-          echo "FFMPEG_INCLUDE_DIR=$env:FFMPEG_DIR\include" >> $env:GITHUB_ENV
-          echo "FFMPEG_LIB_DIR=$env:FFMPEG_DIR\lib" >> $env:GITHUB_ENV
+          Write-Host "`n=== FFmpeg include directory ==="
+          if (Test-Path "$env:FFMPEG_DIR\include\libavutil") {
+            Get-ChildItem "$env:FFMPEG_DIR\include\libavutil" | Select-Object -First 5
+            Write-Host "✓ FFmpeg headers found"
+          } else {
+            Write-Host "✗ FFmpeg headers NOT found!"
+            exit 1
+          }
+          
+          Write-Host "`n=== FFmpeg lib directory ==="
+          if (Test-Path "$env:FFMPEG_DIR\lib") {
+            Get-ChildItem "$env:FFMPEG_DIR\lib" -Filter "*.lib" | Select-Object -First 5
+            Write-Host "✓ FFmpeg libs found"
+          } else {
+            Write-Host "✗ FFmpeg libs NOT found!"
+            exit 1
+          }
+
+      - name: Install LLVM (for bindgen)
+        uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: "17"
 
       - name: Build Release
         shell: pwsh
         env:
-          LIBCLANG_PATH: "C:\\Program Files\\LLVM\\bin"
+          LIBCLANG_PATH: ${{ env.LLVM_PATH }}/bin
         run: |
           cargo build --release
 
@@ -85,16 +141,16 @@ jobs:
           Copy-Item "target\release\wolfkrypt-host.exe" -Destination $distDir
           
           # Copy FFmpeg DLLs
-          $ffmpegBin = Join-Path $env:FFMPEG_DIR "bin"
-          Copy-Item "$ffmpegBin\*.dll" -Destination $distDir
+          Copy-Item "$env:FFMPEG_DIR\bin\*.dll" -Destination $distDir
           
           # Copy assets
           if (Test-Path "assets") {
-            Copy-Item -Recurse "assets" -Destination $distDir
+            Copy-Item -Recurse "assets" -Destination "$distDir\assets"
           }
           
           # List contents
-          Get-ChildItem $distDir
+          Write-Host "Distribution contents:"
+          Get-ChildItem $distDir -Recurse
 
       - name: Install Inno Setup
         shell: pwsh
